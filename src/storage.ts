@@ -109,6 +109,12 @@ function validateCharacter(value: unknown, label: string): Character {
     throw new Error(`${label}.images 数量过多(上限 ${MAX_IMAGES_PER_CHARACTER})。`);
   }
   const images = value.images.map((img, i) => validateImage(img, `${label}.images[${i}]`));
+  // 同一角色内的图片 ID 必须唯一,否则封面/排序/删除等操作会指向错误图片
+  const imageIds = new Set<string>();
+  images.forEach((img, i) => {
+    if (imageIds.has(img.id)) throw new Error(`${label}.images[${i}] 的图片 ID 重复: ${img.id}。`);
+    imageIds.add(img.id);
+  });
   const coverImageId = value.coverImageId === undefined
     ? undefined
     : readText(value.coverImageId, `${label}.coverImageId`, MAX_SHORT_TEXT);
@@ -142,7 +148,14 @@ export function parseBackup(text: string): Character[] {
     throw new Error(`备份角色数量过多(上限 ${MAX_CHARACTERS})。`);
   }
   // 先整份校验,不产生任何写入
-  return parsed.characters.map((item, i) => validateCharacter(item, `characters[${i}]`));
+  const items = parsed.characters.map((item, i) => validateCharacter(item, `characters[${i}]`));
+  // 角色 ID 是 IndexedDB 主键,重复会让覆盖/跳过统计失真并丢失角色,必须拒绝
+  const characterIds = new Set<string>();
+  items.forEach((item, i) => {
+    if (characterIds.has(item.id)) throw new Error(`characters[${i}] 的角色 ID 重复: ${item.id}。`);
+    characterIds.add(item.id);
+  });
+  return items;
 }
 
 export async function getCharacters(): Promise<Character[]> {
@@ -254,26 +267,34 @@ export async function importBackup(
       const store = tx.objectStore(STORE);
       const getAll = store.getAll();
 
+      getAll.onerror = () => reject(getAll.error ?? new Error("读取现有角色失败。"));
       getAll.onsuccess = () => {
-        const existingIds = new Set((getAll.result as Character[]).map((c) => c.id));
-        for (const item of items) {
-          if (existingIds.has(item.id)) {
-            if (strategy === "skip") {
-              result.skipped += 1;
-              continue;
-            }
-            if (strategy === "reid") {
-              const fresh: Character = { ...item, id: crypto.randomUUID() };
-              store.put(fresh);
+        try {
+          const existingIds = new Set((getAll.result as Character[]).map((c) => c.id));
+          for (const item of items) {
+            if (existingIds.has(item.id)) {
+              if (strategy === "skip") {
+                result.skipped += 1;
+                continue;
+              }
+              if (strategy === "reid") {
+                const fresh: Character = { ...item, id: crypto.randomUUID() };
+                store.put(fresh);
+                result.added += 1;
+                continue;
+              }
+              store.put(item);
+              result.overwritten += 1;
+            } else {
+              store.put(item);
               result.added += 1;
-              continue;
             }
-            store.put(item);
-            result.overwritten += 1;
-          } else {
-            store.put(item);
-            result.added += 1;
           }
+        } catch (e) {
+          // 循环中的同步异常(如 crypto.randomUUID 不可用)必须显式中止事务,
+          // 否则已入队的 put 会留下半截数据。abort 会回滚本次事务全部写入。
+          try { tx.abort(); } catch { /* 事务可能已结束 */ }
+          reject(e instanceof Error ? e : new Error("导入失败。"));
         }
       };
       tx.oncomplete = () => resolve(result);

@@ -7,6 +7,7 @@ import { describeStorageError, processImageFiles } from "./imageUpload";
 import { getCoverImage, moveDown, moveUp, removeImage, setImageNote, toggleCover } from "./imageOps";
 import { extractPalette } from "./color";
 import { searchCharacters } from "./search";
+import PaletteView from "./Palette";
 
 const makeId = () => crypto.randomUUID();
 const blankCharacter = (): Character => ({ id: makeId(), name: "", species: "", description: "", tags: [], colors: [], images: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
@@ -149,8 +150,7 @@ export default function App() {
         })}</div>
         {editing.images.length > 0 && <button className="text-button" onClick={async()=>{const source=getCoverImage(editing)!; const response=await fetch(source.dataUrl); const file=new File([await response.blob()],source.name,{type:source.type}); await paletteFrom(file);}}><Palette size={15}/> Extract colors from cover image</button>}
         <div className="section-row"><div><h3>Color palette</h3><p>Click a swatch to copy its hex value.</p></div></div>
-        <div className="palette">{editing.colors.map((color,i)=><button key={`${color}-${i}`} style={{background:color}} title={`${color} · click to copy`} onClick={()=>void navigator.clipboard?.writeText(color)}><span>{color}</span><button className="swatch-remove" onClick={e=>{e.stopPropagation();setEditing({...editing,colors:editing.colors.filter((_,j)=>j!==i)})}} aria-label="Remove color">×</button></button>)}
-          <label className="color-add" title="Add color"><Plus size={18}/><input type="color" onChange={e=>setEditing({...editing,colors:[...editing.colors,e.target.value]})}/></label></div>
+        <PaletteView colors={editing.colors} onChange={colors => setEditing({ ...editing, colors })} />
         <div className="editor-footer"><button className="secondary" onClick={()=>setEditing(null)}>Cancel</button><button className="primary" disabled={!editing.name.trim()} onClick={()=>void persist(editing)}>Save character</button></div>
       </section> : active ? <section className="detail panel">
         <div className="panel-heading"><div><div className="eyebrow">CHARACTER PROFILE</div><h2>{active.name}</h2><p>{active.species || "Unspecified type"}</p></div><div className="inline-actions"><button className="secondary" onClick={()=>setEditing(active)}>Edit</button><button className="icon-button danger" onClick={()=>void remove(active.id)} aria-label="Delete"><Trash2/></button></div></div>
@@ -164,7 +164,7 @@ export default function App() {
           </button>
           <figcaption>{img.name}{img.note && <small>{img.note}</small>}</figcaption>
         </figure>)}</div>
-        <h3>Color palette</h3><div className="palette detail-palette">{active.colors.map((c,i)=><button key={`${c}-${i}`} style={{background:c}} title="Copy hex" onClick={()=>void navigator.clipboard?.writeText(c)}><span>{c}</span></button>)}</div>
+        <h3>Color palette</h3><PaletteView colors={active.colors} detail />
       </section> : <section className="empty-state">
         <div className="empty-icon"><Archive size={28}/></div><h2>{query ? "No matching characters" : "Your creative library starts here"}</h2><p>{query ? "Try another search term." : "Create a character profile, add reference images, and keep every design detail in one place."}</p>
         {!query && <button className="primary" onClick={()=>setEditing(blankCharacter())}><Plus size={17}/> Create your first character</button>}

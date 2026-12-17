@@ -6,6 +6,7 @@ import {
   checkImageFile,
   describeStorageError,
   processImageFiles,
+  verifyImageDecode,
 } from "./imageUpload";
 
 function makeFile(name: string, type: string, size = 100): File {
@@ -13,6 +14,23 @@ function makeFile(name: string, type: string, size = 100): File {
   // Node 环境无法直接指定 File.size,用 defineProperty 覆盖
   Object.defineProperty(file, "size", { value: size });
   return file;
+}
+
+/** 模拟浏览器 Image:src 赋值后异步触发 onload。behavior 控制解码结果。 */
+function stubImage(behavior: "ok" | "error" | "zero-size" = "ok", w = 100, h = 80) {
+  class MockImage {
+    naturalWidth = behavior === "zero-size" ? 0 : w;
+    naturalHeight = behavior === "zero-size" ? 0 : h;
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    set src(_value: string) {
+      queueMicrotask(() => {
+        if (behavior === "error") this.onerror?.();
+        else this.onload?.();
+      });
+    }
+  }
+  vi.stubGlobal("Image", MockImage);
 }
 
 afterEach(() => {
@@ -53,6 +71,7 @@ describe("checkImageFile — 类型与体积校验", () => {
 
 describe("processImageFiles — 批量处理与失败隔离", () => {
   it("有效文件进入 additions,无效文件进入 errors,互不干扰", async () => {
+    stubImage("ok");
     // 模拟 FileReader:成功读取为 data URL
     class MockReader {
       result: string | ArrayBuffer | null = null;
@@ -78,6 +97,7 @@ describe("processImageFiles — 批量处理与失败隔离", () => {
   });
 
   it("读取失败的文件不会进入 additions", async () => {
+    stubImage("ok");
     class FailingReader {
       result: string | ArrayBuffer | null = null;
       onload: (() => void) | null = null;
@@ -90,6 +110,46 @@ describe("processImageFiles — 批量处理与失败隔离", () => {
     const result = await processImageFiles([file], 0, () => "id");
     expect(result.additions).toHaveLength(0);
     expect(result.errors[0]).toMatch(/读取失败/);
+  });
+});
+
+describe("verifyImageDecode — 真实解码验证", () => {
+  it("成功解码返回真实尺寸", async () => {
+    stubImage("ok", 640, 480);
+    await expect(verifyImageDecode("data:image/png;base64,AAAA")).resolves.toEqual({ width: 640, height: 480 });
+  });
+
+  it("解码失败(onerror)被拒绝,即使 Data URL 前缀合法", async () => {
+    stubImage("error");
+    await expect(verifyImageDecode("data:image/png;base64,FAKE")).rejects.toThrow(/解码失败/);
+  });
+
+  it("尺寸为 0 的损坏图片被拒绝", async () => {
+    stubImage("zero-size");
+    await expect(verifyImageDecode("data:image/jpeg;base64,AAAA")).rejects.toThrow(/尺寸为 0/);
+  });
+
+  it("无 Image 环境(如 SSR/Node)被明确拒绝", async () => {
+    vi.stubGlobal("Image", undefined);
+    await expect(verifyImageDecode("data:image/png;base64,AAAA")).rejects.toThrow(/无法解码/);
+  });
+
+  it("伪造 MIME 的图片即使前缀合法,解码失败也不进入 additions", async () => {
+    stubImage("error");
+    class MockReader {
+      result: string | ArrayBuffer | null = null;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      readAsDataURL(file: File) {
+        // 前缀看似合法,内容其实无法解码
+        this.result = `data:${file.type};base64,FAKE`;
+        this.onload?.();
+      }
+    }
+    vi.stubGlobal("FileReader", MockReader);
+    const result = await processImageFiles([makeFile("fake.png", "image/png")], 0, () => "id");
+    expect(result.additions).toHaveLength(0);
+    expect(result.errors[0]).toMatch(/解码失败/);
   });
 });
 

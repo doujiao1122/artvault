@@ -58,6 +58,30 @@ function readAsDataUrl(file: File): Promise<string> {
   });
 }
 
+/**
+ * 用浏览器 Image 对象真正解码 Data URL,确认它确实是一张可渲染的图片。
+ * 只靠 MIME 与 Data URL 前缀不够——伪造文件也可能带合法前缀。
+ * onload 且 naturalWidth/Height 均 > 0 才视为有效;否则拒绝。
+ */
+export function verifyImageDecode(dataUrl: string): Promise<{ width: number; height: number }> {
+  return new Promise((resolve, reject) => {
+    if (typeof Image === "undefined") {
+      reject(new Error("当前环境无法解码图片。"));
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      if (img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+        reject(new Error("图片内容无效(尺寸为 0)。"));
+        return;
+      }
+      resolve({ width: img.naturalWidth, height: img.naturalHeight });
+    };
+    img.onerror = () => reject(new Error("图片解码失败,文件可能已损坏或并非真实图片。"));
+    img.src = dataUrl;
+  });
+}
+
 export interface ProcessResult {
   additions: ReferenceImage[];
   errors: string[];
@@ -85,6 +109,8 @@ export async function processImageFiles(
     }
     try {
       const dataUrl = await readAsDataUrl(file);
+      // 真实解码:伪造 MIME / Data URL 前缀的文件会在此被拦下
+      await verifyImageDecode(dataUrl);
       additions.push({
         id: makeId(),
         name: file.name,
