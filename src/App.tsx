@@ -170,7 +170,7 @@ export default function App() {
         {!query && <button className="primary" onClick={()=>setEditing(blankCharacter())}><Plus size={17}/> Create your first character</button>}
       </section>}
       {!editing && !active && filtered.length > 0 && <section className="character-grid">{filtered.map(c=><button className="character-card" key={c.id} onClick={()=>setSelected(c.id)}><div className="card-cover">{getCoverImage(c) ? <img src={getCoverImage(c)!.dataUrl} alt=""/> : <Archive size={25}/>}</div><div className="card-info"><strong>{c.name}</strong><span>{c.species || "Character"}</span><small>{c.images.length} images · {c.tags.length} tags</small></div></button>)}</section>}
-      <footer className="footer">ARTVAULT · BUILT FOR CREATORS <span>v0.1.0</span></footer>
+      <footer className="footer">ARTVAULT · BUILT FOR CREATORS <span>v0.2.0</span></footer>
     </main>
 
     {previewImage && <div className="lightbox" onClick={() => setPreviewImage(null)} role="presentation">
