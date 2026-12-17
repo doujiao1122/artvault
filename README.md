@@ -40,11 +40,12 @@ ArtVault 希望把 OC 设定、参考图片、设计笔记、标签和色板集�
 ## Features
 
 - Character profiles with species, description, and searchable tags
-- Multiple reference images per character
-- Extract a compact color palette from an uploaded reference
+- Multiple reference images per character, with reordering, cover selection, full-size preview, notes and deletion
+- Extract a compact color palette from the cover image
 - Copy HEX values from palette swatches
 - Search across names, species, descriptions, and tags
-- JSON backup export and import
+- Validated JSON backup export and import (atomic, with overwrite / skip / keep-both conflict strategies)
+- Image upload limits (PNG/JPG/WebP/GIF, 15 MB per image, 200 per character) with clear error feedback
 - Browser storage using IndexedDB; images stay on your device
 
 ## Development
@@ -78,7 +79,7 @@ npm run tauri dev
 npm run tauri build
 ```
 
-The web app and desktop shell share the same React frontend. The current data layer uses browser IndexedDB; a later desktop milestone will move large asset storage to an app-data directory and SQLite.
+The web app and desktop shell share the same React frontend. **Important:** the current desktop build still stores data in browser IndexedDB — it is not yet a native file manager. A storage abstraction (SQLite metadata + original image files in an app-data directory) is designed but not implemented; see [docs/DESKTOP-STORAGE-DESIGN.md](docs/DESKTOP-STORAGE-DESIGN.md).
 
 ## Data and privacy
 
@@ -94,10 +95,11 @@ Pushes to `main` trigger the [Deploy to GitHub Pages](.github/workflows/deploy-p
 - [x] Reference image uploads
 - [x] Basic color extraction
 - [x] Tags and search
-- [x] JSON backup and restore
+- [x] JSON backup and restore (validated, atomic)
 - [x] GitHub Pages automated deployment
-- [ ] Desktop-native file storage
-- [ ] Drag-and-drop image ordering
+- [x] Image ordering, cover, preview, notes and deletion
+- [x] Image upload limits and quota error feedback
+- [ ] Desktop-native file storage (design ready, not implemented — see docs/DESKTOP-STORAGE-DESIGN.md)
 - [ ] Character export sheets
 - [ ] Pattern / layer classification
 - [ ] Automated end-to-end tests
